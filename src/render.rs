@@ -17,10 +17,10 @@ pub const ESP_MAX_RANGE: f64 = 256.0;
 pub const ESP_RANGE_STEP: f64 = 8.0;
 pub const ESP_DEFAULT_RANGE: f64 = 128.0;
 
-pub const ESP_MIN_LINE_WIDTH: f64 = 1.0;
+pub const ESP_MIN_LINE_WIDTH: f64 = 0.5;
 pub const ESP_MAX_LINE_WIDTH: f64 = 6.0;
 pub const ESP_LINE_WIDTH_STEP: f64 = 0.5;
-pub const ESP_DEFAULT_LINE_WIDTH: f64 = 2.0;
+pub const ESP_DEFAULT_LINE_WIDTH: f64 = 1.0;
 
 pub const ESP_MIN_FILL_ALPHA: f64 = 0.0;
 pub const ESP_MAX_FILL_ALPHA: f64 = 1.0;

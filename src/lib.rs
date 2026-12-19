@@ -253,6 +253,9 @@ static AUTO_SEED_PROBED: AtomicBool = AtomicBool::new(false);
 static XRAY_BITS: AtomicU16 = AtomicU16::new(0);
 static SCAFFOLD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SCAFFOLD_HOTBAR_SLOT: AtomicU8 = AtomicU8::new(u8::MAX);
+static SHARP_OUTLINE_ACTIVE: AtomicBool = AtomicBool::new(false);
+static SHARP_OUTLINE_RADIUS_PX: AtomicU32 = AtomicU32::new(1);
+static SHARP_OUTLINE_BYTES: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
 
 fn state() -> &'static Mutex<SharedState> {
     STATE.get_or_init(|| Mutex::new(SharedState::default()))
@@ -296,12 +299,38 @@ fn save_config_to_disk(host: &dyn ClientHost, cfg: &SuiteConfig) {
     }
 }
 
+fn sharp_outline_radius_from_width(line_width: f32) -> u32 {
+    if !line_width.is_finite() || line_width <= 1.5 {
+        1
+    } else if line_width <= 3.0 {
+        2
+    } else if line_width <= 4.5 {
+        3
+    } else {
+        4
+    }
+}
+
 fn sync_atomics(cfg: &SuiteConfig) {
     let safe = cfg.safe_mode;
     BRIDGING_ENABLED.store(!safe && cfg.bridging_enabled, Ordering::Relaxed);
     NEWCHUNKS_ACTIVE.store(cfg.newchunks.enabled, Ordering::Relaxed);
     XRAY_BITS.store(cfg.xray.to_bits(), Ordering::Relaxed);
     SCAFFOLD_ACTIVE.store(!safe && cfg.scaffold.enabled, Ordering::Relaxed);
+
+    let player_outline = cfg.esp.enabled && cfg.esp.show_outline;
+    let mob_outline = cfg.mob_esp.enabled && cfg.mob_esp.show_outline;
+    SHARP_OUTLINE_ACTIVE.store(player_outline || mob_outline, Ordering::Relaxed);
+    let active_width = match (player_outline, mob_outline) {
+        (true, true) => cfg.esp.line_width.min(cfg.mob_esp.line_width),
+        (true, false) => cfg.esp.line_width,
+        (false, true) => cfg.mob_esp.line_width,
+        (false, false) => 1.0,
+    };
+    SHARP_OUTLINE_RADIUS_PX.store(
+        sharp_outline_radius_from_width(active_width),
+        Ordering::Relaxed,
+    );
 }
 
 fn enforce_safe_mode_runtime(guard: &mut SharedState) {
@@ -722,6 +751,68 @@ pub fn xray_settings_bits() -> u16 {
     XRAY_BITS.load(Ordering::Relaxed)
 }
 
+/// Mixin entrypoint: fast atomic check for whether Souvenir's crisp thin ESP outline is active.
+pub fn sharp_outline_active() -> bool {
+    SHARP_OUTLINE_ACTIVE.load(Ordering::Relaxed)
+}
+
+/// Mixin entrypoint: configured crisp outline thickness in pixels (`1..=4`, default `1`).
+pub fn sharp_outline_radius_px() -> u32 {
+    SHARP_OUTLINE_RADIUS_PX.load(Ordering::Relaxed).clamp(1, 4)
+}
+
+/// Mixin entrypoint: clears the per-frame silhouette vertex buffer before `Game::entity_geometry`.
+pub fn clear_sharp_outline_vertices() {
+    if let Some(buf) = SHARP_OUTLINE_BYTES.get()
+        && let Ok(mut guard) = buf.lock()
+    {
+        guard.clear();
+    }
+}
+
+/// Mixin entrypoint: appends one glowing entity's quads (`pos`, `uv`) in pure configured `rgb`.
+pub fn push_sharp_outline_quads<I>(vertices: I, rgb: u32)
+where
+    I: IntoIterator<Item = ([f32; 3], [f32; 2])>,
+{
+    let rgba = [
+        ((rgb >> 16) & 0xFF) as u8,
+        ((rgb >> 8) & 0xFF) as u8,
+        (rgb & 0xFF) as u8,
+        255u8,
+    ];
+    let buf = SHARP_OUTLINE_BYTES.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut guard) = buf.lock() {
+        for (pos, uv) in vertices {
+            guard.extend_from_slice(&pos[0].to_ne_bytes());
+            guard.extend_from_slice(&pos[1].to_ne_bytes());
+            guard.extend_from_slice(&pos[2].to_ne_bytes());
+            guard.extend_from_slice(&uv[0].to_ne_bytes());
+            guard.extend_from_slice(&uv[1].to_ne_bytes());
+            guard.extend_from_slice(&rgba);
+        }
+    }
+}
+
+/// Mixin entrypoint: drains the frame's packed silhouette vertex bytes (`24` bytes/vertex) and quad count.
+pub fn take_sharp_outline_bytes() -> (Vec<u8>, u32) {
+    let Some(buf) = SHARP_OUTLINE_BYTES.get() else {
+        return (Vec::new(), 0);
+    };
+    let Ok(mut guard) = buf.lock() else {
+        return (Vec::new(), 0);
+    };
+    if guard.len() < 96 {
+        guard.clear();
+        return (Vec::new(), 0);
+    }
+    // Truncate to whole quads (4 vertices * 24 bytes = 96 bytes per quad).
+    let quads = (guard.len() / 96) as u32;
+    let valid_len = quads as usize * 96;
+    guard.truncate(valid_len);
+    (std::mem::take(&mut *guard), quads)
+}
+
 /// Mixin entrypoint: fast atomic check for whether Scaffold is currently active.
 pub fn scaffold_active() -> bool {
     SCAFFOLD_ACTIVE.load(Ordering::Relaxed)
@@ -952,6 +1043,7 @@ fn reset_world_state() {
     SCAFFOLD_HOTBAR_SLOT.store(u8::MAX, Ordering::Relaxed);
     if let Ok(mut guard) = state().lock() {
         guard.in_world = false;
+        clear_sharp_outline_vertices();
         guard.seen_players.clear();
         guard.fish.reset();
         let afk_interval = guard.cfg.autofish.afk_interval_secs;
@@ -3964,5 +4056,43 @@ impl Hooks for Mod {
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         reset_world_state();
+    }
+}
+
+#[cfg(test)]
+mod sharp_outline_tests {
+    use super::*;
+
+    #[test]
+    fn sharp_outline_radius_scales_cleanly_from_line_width() {
+        assert_eq!(sharp_outline_radius_from_width(0.5), 1);
+        assert_eq!(sharp_outline_radius_from_width(1.0), 1);
+        assert_eq!(sharp_outline_radius_from_width(1.5), 1);
+        assert_eq!(sharp_outline_radius_from_width(2.0), 2);
+        assert_eq!(sharp_outline_radius_from_width(3.0), 2);
+        assert_eq!(sharp_outline_radius_from_width(3.5), 3);
+        assert_eq!(sharp_outline_radius_from_width(5.0), 4);
+        assert_eq!(sharp_outline_radius_from_width(f32::NAN), 1);
+    }
+
+    #[test]
+    fn sharp_outline_buffer_packs_quads_with_exact_configured_rgb() {
+        clear_sharp_outline_vertices();
+        let quad = [
+            ([1.0, 2.0, 3.0], [0.0, 0.0]),
+            ([4.0, 5.0, 6.0], [1.0, 0.0]),
+            ([7.0, 8.0, 9.0], [1.0, 1.0]),
+            ([10.0, 11.0, 12.0], [0.0, 1.0]),
+        ];
+        push_sharp_outline_quads(quad, 0x0012_3456);
+        let (bytes, quads) = take_sharp_outline_bytes();
+        assert_eq!(quads, 1);
+        assert_eq!(bytes.len(), 96);
+        // First vertex RGBA sits at bytes 20..24: exact 0x12, 0x34, 0x56, 0xFF
+        assert_eq!(&bytes[20..24], &[0x12, 0x34, 0x56, 0xFF]);
+        // Subsequent take is empty
+        let (empty, zero) = take_sharp_outline_bytes();
+        assert_eq!(zero, 0);
+        assert!(empty.is_empty());
     }
 }

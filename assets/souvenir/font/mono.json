@@ -1,11 +1,29 @@
 {
   "providers": [
     {
-      "type": "ttf",
-      "file": "souvenir:mono.ttf",
-      "shift": [0.0, 0.5],
-      "size": 10.0,
-      "oversample": 4.0
+      "type": "space",
+      "advances": {
+        " ": 5
+      }
+    },
+    {
+      "type": "bitmap",
+      "file": "souvenir:font/mono.png",
+      "height": 8,
+      "ascent": 7,
+      "chars": [
+        "!\"#$%&'()*+,-./0",
+        "123456789:;<=>?@",
+        "ABCDEFGHIJKLMNOP",
+        "QRSTUVWXYZ[\\]^_`",
+        "abcdefghijklmnop",
+        "qrstuvwxyz{|}~°·",
+        "–—→←↑↓×•…✓▶▼▲◀§±"
+      ]
+    },
+    {
+      "type": "reference",
+      "id": "minecraft:default"
     }
   ]
 }

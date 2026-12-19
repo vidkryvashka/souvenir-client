@@ -7,9 +7,9 @@ pub const MOB_ESP_MAX_RANGE: f64 = 256.0;
 pub const MOB_ESP_DEFAULT_RANGE: f64 = 96.0;
 pub const MOB_ESP_RANGE_STEP: f64 = 8.0;
 
-pub const MOB_ESP_MIN_LINE_WIDTH: f64 = 1.0;
+pub const MOB_ESP_MIN_LINE_WIDTH: f64 = 0.5;
 pub const MOB_ESP_MAX_LINE_WIDTH: f64 = 5.0;
-pub const MOB_ESP_DEFAULT_LINE_WIDTH: f32 = 2.0;
+pub const MOB_ESP_DEFAULT_LINE_WIDTH: f32 = 1.0;
 pub const MOB_ESP_LINE_WIDTH_STEP: f64 = 0.5;
 
 pub const MOB_ESP_MIN_FILL_ALPHA: f64 = 0.0;

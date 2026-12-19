@@ -1691,7 +1691,7 @@ mod tests {
         assert_eq!(parsed.scaffold.place_delay, 10);
         assert!(parsed.block_esp.enabled);
         assert_eq!(parsed.block_esp.range, 256.0);
-        assert_eq!(parsed.block_esp.line_width, 1.0);
+        assert_eq!(parsed.block_esp.line_width, 0.5);
         assert_eq!(parsed.block_esp.fill_alpha, 0.80);
         assert_eq!(parsed.block_esp.portal_color, 0x00AB_12CD);
         // Legacy [esp] without `outline` key migrates cleanly to outline + show_self

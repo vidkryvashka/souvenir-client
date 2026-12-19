@@ -145,3 +145,36 @@ bindings = [
   { name = "state", ty = "BlockStateId", value = "state" },
   { name = "hidden", ty = "&mut bool", value = "hidden" },
 ]
+
+[[native.mixin]]
+id = "outline_skinning"
+target = "horizon_client::game::creatures::Game::skinning"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/outline_skinning.rs"
+
+[[native.mixin]]
+id = "outline_clear"
+target = "horizon_client::game::Game::entity_geometry"
+kind = "HEAD"
+helper = "src/mixins/outline_clear.rs"
+
+[[native.mixin]]
+id = "outline_capture"
+target = "horizon_client::game::glowing::Game::mark_outline"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/outline_capture.rs"
+bindings = [
+  { name = "vertices", ty = "&[Vertex]", value = "vertices" },
+  { name = "rgb", ty = "u32", value = "rgb" },
+]
+
+[[native.mixin]]
+id = "outline_draw"
+target = "horizon_mod_render::render::world_drawn"
+kind = "HEAD"
+helper = "src/mixins/outline_draw.rs"
+bindings = [
+  { name = "world", ty = "&mut WorldDrawn<'_>", value = "world" },
+]
